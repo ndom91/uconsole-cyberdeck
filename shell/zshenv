@@ -1,0 +1,5 @@
+export EDITOR=nvim VISUAL=nvim
+if [[ -r "$HOME/.config/deck/terminal" ]]; then
+    export TERMINAL="$(<"$HOME/.config/deck/terminal")"
+fi
+if [[ $TERM_PROGRAM == ghostty ]]; then unset LIBGL_ALWAYS_SOFTWARE; fi

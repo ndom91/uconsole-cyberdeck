@@ -1,0 +1,4 @@
+#!/bin/sh
+# The CM4's V3D driver cannot provide Ghostty's desktop OpenGL context.
+export LIBGL_ALWAYS_SOFTWARE=1
+exec /usr/bin/ghostty --config-file="$HOME/.config/deck/ghostty.config" --gtk-single-instance=false "$@"

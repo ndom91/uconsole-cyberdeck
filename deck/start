@@ -1,0 +1,15 @@
+#!/bin/sh
+cd "$HOME/.config/deck" || exit 1
+if [ -z "$DECK_TEST" ]; then
+    dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway
+    /usr/libexec/polkit-mate-authentication-agent-1 &
+    systemd-inhibit --what=handle-power-key --who=Deck --why="Show the power menu" swaymsg -m -t subscribe '["shutdown"]' >/dev/null &
+    ./backlight restore
+    swayidle -w timeout 90 "$PWD/backlight dim" resume "$PWD/backlight restore" \
+        timeout 300 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' &
+    mako --config "$PWD/mako.conf" &
+fi
+swaymsg -q 'workspace number 1'
+./workspaces.py &
+waybar -c "$PWD/waybar.json" -s "$PWD/waybar.css" &
+exec ./home.py

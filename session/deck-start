@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd "$HOME"
+export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway
+base="$HOME/.config/deck"
+if [ ! -x "$base/start" ]; then
+    echo "Install uConsole Deck for this account first." >&2
+    exit 1
+fi
+read -r TERMINAL < "$base/terminal"
+export EDITOR=nvim VISUAL=nvim TERMINAL SHELL=/usr/bin/zsh
+export XCURSOR_SIZE=32
+if [ -d /usr/share/icons/PiXtrix ]; then export XCURSOR_THEME=PiXtrix; fi
+export GTK_THEME=Adwaita:dark MOZ_ENABLE_WAYLAND=1
+export PATH="$base/bin:/usr/local/bin:$PATH"
+mkdir -p "$HOME/.local/state/deck"
+exec sway -c "$HOME/.config/deck/sway.conf" >>"$HOME/.local/state/deck/session.log" 2>&1

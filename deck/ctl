@@ -1,0 +1,82 @@
+#!/bin/bash
+set -eu
+base=$HOME/.config/deck
+cd "$HOME"
+term() {
+    if [[ $(<"$base/terminal") == foot ]]; then
+        exec foot -c "$base/foot.ini" "$@"
+    fi
+    exec "$base/bin/ghostty" "$@"
+}
+ws() { swaymsg -q "workspace number $1"; }
+menu() { fuzzel --config="$base/fuzzel.ini" --dmenu --prompt="$1  " --lines=5 --width=32; }
+case "${1:-}" in
+    home|keys)
+        # A focus command alone follows a displaced Home to the wrong workspace.
+        swaymsg -q '[app_id="^deck-home$" workspace="^(?!1$)"] move container to workspace number 1' || :
+        ws 1
+        if ! swaymsg -t get_tree -r | grep -q '"app_id": *"deck-home"'; then
+            exec "$base/home.py" "$1"
+        fi
+        swaymsg -q '[app_id="^deck-home$"] focus, layout splith'
+        if [ "$1" = keys ]; then
+            pid=$(swaymsg -r -t get_tree | python3 -c 'import json,sys
+def walk(node):
+    if node.get("app_id")=="deck-home": print(node["pid"])
+    for child in node["nodes"]+node["floating_nodes"]: walk(child)
+walk(json.load(sys.stdin))')
+            kill -USR1 "$pid"
+        fi ;;
+    close)
+        if swaymsg -r -t get_tree | python3 -c 'import json,sys
+def home(n):
+    return (n.get("focused") and n.get("app_id")=="deck-home") or any(home(c) for c in n["nodes"]+n["floating_nodes"])
+sys.exit(0 if home(json.load(sys.stdin)) else 1)'; then exit 0; fi
+        swaymsg -q kill ;;
+    terminal|editor|web|files|network|monitor|audio)
+        case "$1" in
+            terminal|editor) target=2 ;;
+            web) target=3 ;;
+            files) target=4 ;;
+            *) target=5 ;;
+        esac
+        swaymsg -q "workspace number $target; exec ~/.config/deck/ctl open-$1" ;;
+    open-terminal) shift; term "$@" ;;
+    open-editor) term -e nvim ;;
+    open-web)
+        if command -v firefox >/dev/null; then exec firefox; fi
+        exec firefox-esr ;;
+    open-files) exec pcmanfm --new-win "$HOME" ;;
+    open-network) term --title=Wi-Fi -e nmtui ;;
+    open-monitor)
+        if [[ $(<"$base/terminal") == foot ]]; then
+            term --override=font='JetBrains Mono:size=13' --title=Monitor -e btop
+        fi
+        term --config-file="$base/monitor.ghostty" --title=Monitor -e btop ;;
+    open-audio) exec pavucontrol ;;
+    apps)
+        exec fuzzel --config="$base/fuzzel.ini" --launch-prefix="$base/ctl launch" ;;
+    launch)
+        shift
+        # Sway associates new windows with their spawning workspace. Give it
+        # the original argv as one opaque token to preserve quoting.
+        args=$(printf '%s\0' "$@" | base64 -w0)
+        swaymsg -q "workspace number 5; exec ~/.config/deck/ctl dispatch $args" ;;
+    dispatch)
+        mapfile -d '' -t cmd < <(printf '%s' "$2" | base64 -d)
+        exec "${cmd[@]}" ;;
+    power)
+        action=$(printf '%s\n' 'Cancel' 'Lock screen' 'Log out' 'Restart' 'Shut down' | menu 'Power') || exit 0
+        case "$action" in
+            'Lock screen') exec swaylock -c 090c10 ;;
+            'Log out'|'Restart'|'Shut down')
+                [ "$(printf 'Cancel\n%s\n' "$action" | menu 'Confirm')" = "$action" ] || exit 0
+                case "$action" in
+                    'Log out') swaymsg exit ;;
+                    Restart) systemctl reboot ;;
+                    'Shut down') systemctl poweroff ;;
+                esac ;;
+        esac ;;
+    shot) mkdir -p "$HOME/Pictures"; grim "$HOME/Pictures/deck-$(date +%Y%m%d-%H%M%S).png"; notify-send 'Screenshot saved' 'Pictures' ;;
+    *) exit 2 ;;
+esac

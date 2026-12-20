@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=uConsole Deck
+Comment=Keyboard-first Sway desktop for uConsole
+Exec=/usr/local/bin/deck-start
+Type=Application

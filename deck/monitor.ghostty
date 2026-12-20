@@ -1,0 +1,4 @@
+# Only for the Deck system monitor. Leave room for all four btop panels.
+font-size = 14
+adjust-cell-height = -1
+window-padding-y = 5

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Called by swayidle as the desktop user. The uConsole has nine nonzero steps.
+set -eu
+saved="${XDG_RUNTIME_DIR:?}/deck-brightness"
+level=/sys/class/backlight/backlight@0/brightness
+case "$1" in
+    dim)
+        [ -w "$level" ] && [ -r /sys/class/power_supply/axp22x-ac/online ] &&
+            [ -r /sys/class/power_supply/axp20x-battery/present ] || exit 0
+        [ "$(cat /sys/class/power_supply/axp22x-ac/online)" = 0 ] || exit 0
+        [ "$(cat /sys/class/power_supply/axp20x-battery/present)" = 1 ] || exit 0
+        current=$(cat "$level")
+        [ "$current" -gt 1 ] || exit 0
+        printf '%s\n' "$current" > "$saved"
+        echo 1 > "$level" || rm -f "$saved" ;;
+    restore)
+        [ -f "$saved" ] || exit 0
+        read -r previous < "$saved"
+        if [ "$(cat "$level")" = 1 ]; then
+            case "$previous" in [2-9]) echo "$previous" > "$level" ;; esac
+        fi
+        rm -f "$saved" ;;
+    *) exit 2 ;;
+esac
