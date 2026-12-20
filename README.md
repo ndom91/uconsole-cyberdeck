@@ -1,7 +1,7 @@
 <h1 align="center">uConsole Cyberdeck</h1>
 
 <p align="center">
-  A keyboard-first Sway desktop for the ClockworkPi uConsole CM4.<br>
+  A keyboard-first Sway desktop for the <a href="https://www.clockworkpi.com/uconsole">ClockworkPi uConsole</a> CM4.
 </p>
 
 [![Deck Home in Amber with the Silicon artwork, keyboard shortcuts and sample system readings](docs/home.png)](docs/home.png)
