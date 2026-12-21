@@ -11,9 +11,10 @@ LightDM reads `session/deck.desktop` and runs `session/deck-start`. That sets th
 | Home layout, input or shortcut guide | `deck/home.py` (GTK 3 and Cairo), `deck/silicon.svg` |
 | Launchers, keybindings and window routing | `deck/ctl`, `deck/sway.conf`, `deck/workspaces.py` |
 | Accents, bar and menus | `deck/theme.py`, `deck/bar.css.in`, `deck/waybar.json`. Edit the generator and templates. It writes generated files beside itself. |
-| Sensors and idle power | `deck/metrics.py` feeds Home and Waybar. Home reads network details separately. See `deck/start` and `deck/backlight` for dimming. |
+| Sensors and idle power | Waybar runs `deck/metrics.py` for alerts and runtime estimates. Home queries Wi-Fi off the GTK thread. See `deck/start` and `deck/backlight` for dimming and locking. |
+| Optional clipboard | `deck/clipboard` and `deck/clipboard.conf`. Keep history opt-in and confined to the Sway session’s runtime directory. |
 | Terminal, editor and shell | `terminal/`, `deck/monitor.ghostty`, `deck/ctl`, `shell/` and `session/deck-start` |
-| Installation and login | `setup.sh` copies files and validates the staged session. `session/deck-session` handles reversible LightDM autologin changes. |
+| Installation and login | `setup.sh` stages and validates files. Keep its file list in sync with `doctor.sh` and `uninstall.sh`. `session/deck-session` handles reversible LightDM autologin changes. |
 
 **Edit the checkout first.** Setup replaces `~/.config/deck` with a copy and backs up the old directory. Add new runtime files to the explicit install lists in `setup.sh` and preserve executable modes. Keep generated themes, local settings, backups, logs, credentials and OS images out of Git.
 
@@ -39,7 +40,8 @@ git diff --cached --check
 For script changes, run the relevant linters with ShellCheck and uv installed.
 
 ```sh
-shellcheck setup.sh deck/start deck/ctl deck/backlight session/deck-start terminal/ghostty tests/smoke.sh
+shellcheck setup.sh doctor.sh uninstall.sh deck/start deck/ctl deck/clipboard deck/backlight session/deck-start terminal/ghostty tests/smoke.sh
+actionlint .github/workflows/checks.yml
 uvx ruff check deck/*.py tests/*.py extras/jack/*.py session/deck-session
 uvx ruff format --check --line-length 100 deck/*.py tests/*.py extras/jack/*.py session/deck-session
 ```

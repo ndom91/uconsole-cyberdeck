@@ -40,11 +40,21 @@ def edit(text, action, user):
     index = keys[0] if keys else accounts[0] + 1
     old = section[index] if keys else ""
     active = old.partition("=")[2].strip()
+    managed = index > 0 and section[index - 1].startswith(MARK)
     if action == "restore":
-        if active != "deck" or index == 0 or not section[index - 1].startswith(MARK):
+        if active != "deck" or not managed:
             raise SystemExit("No Deck-managed autologin setting to restore.")
         original = section[index - 1][len(MARK) :].rstrip("\n")
         section[index - 1 : index + 1] = [original + "\n"] if original else []
+    elif action == "adopt-pi":
+        if active != "deck" or managed:
+            raise SystemExit("Expected an older Deck autologin without a restore marker.")
+        section.insert(index, MARK + "autologin-session=rpd-labwc\n")
+    elif active == "deck" and not managed:
+        raise SystemExit(
+            "Existing Deck login has no restore marker. Install without --activate, then "
+            "use sudo /usr/local/sbin/deck-session adopt-pi if Raspberry Pi Desktop was your previous session."
+        )
     elif active != "deck":
         if not section[index - 1].endswith("\n"):
             section[index - 1] += "\n"
@@ -66,9 +76,9 @@ def main():
     if (
         os.geteuid() != 0
         or len(sys.argv) not in (2, 3)
-        or sys.argv[1] not in ("deck", "restore", "check")
+        or sys.argv[1] not in ("deck", "restore", "check", "adopt-pi")
     ):
-        raise SystemExit("Usage: sudo deck-session deck|restore [desktop-user]")
+        raise SystemExit("Usage: sudo deck-session deck|restore|adopt-pi [desktop-user]")
     action = sys.argv[1]
     user = sys.argv[2] if len(sys.argv) == 3 else os.environ.get("SUDO_USER")
     if not user or user == "root":
@@ -80,7 +90,9 @@ def main():
     new = edit(old, action, user)
     if action == "check":
         return
-    if action == "deck" and (
+    if action == "adopt-pi" and not Path("/usr/share/wayland-sessions/rpd-labwc.desktop").is_file():
+        raise SystemExit("Raspberry Pi Desktop (rpd-labwc) is unavailable.")
+    if action in ("deck", "adopt-pi") and (
         not Path("/usr/share/wayland-sessions/deck.desktop").is_file()
         or not (Path(account.pw_dir) / ".config/deck/start").is_file()
     ):
@@ -92,7 +104,7 @@ def main():
                 ["/usr/sbin/lightdm", "--show-config"], text=True, stderr=subprocess.STDOUT
             )
             enabled = re.search(r"(?m)^\S*\s+autologin-session=deck$", actual)
-            if bool(enabled) != (action == "deck"):
+            if bool(enabled) != (action != "restore"):
                 raise SystemExit("LightDM did not select the expected session. Rolled back.")
         except BaseException:
             write(old)

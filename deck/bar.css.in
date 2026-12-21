@@ -5,8 +5,8 @@ window#waybar { background: #10161d; color: #e7edf5; border-bottom: 1px solid #2
 #workspaces button { color: #b6c2ce; padding: 0 13px; background: transparent; }
 #workspaces button.focused { color: ACCENT; box-shadow: inset 0 -3px ACCENT; }
 #workspaces button.urgent { color: #ff8877; }
-#workspaces button:hover, #custom-apps:hover, #custom-keys:hover, #custom-power:hover, #custom-radio:hover, #pulseaudio:hover, #clock:hover { background: #26313c; color: ACCENT; }
-#custom-apps, #custom-keys, #custom-radio, #temperature, #pulseaudio, #custom-power, #clock { padding: 0 12px; }
+#workspaces button:hover, #custom-apps:hover, #custom-keys:hover, #custom-power:hover, #network:hover, #pulseaudio:hover, #clock:hover { background: #26313c; color: ACCENT; }
+#custom-apps, #custom-keys, #network, #temperature, #pulseaudio, #custom-power, #clock { padding: 0 12px; }
 #custom-apps, #custom-keys { color: #c1ced9; }
 #clock { background: #18212b; color: ACCENT; padding: 0 16px; }
 #custom-power.charging { color: #7ce2b5; }

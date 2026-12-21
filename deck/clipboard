@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Keep the cache private to this Sway session, including on machines with lingering users.
+set -eu
+umask 077
+: "${XDG_RUNTIME_DIR:?}" "${SWAYSOCK:?}"
+export XDG_CACHE_HOME="$XDG_RUNTIME_DIR/deck-clipboard-${SWAYSOCK##*/}"
+case "$1" in
+    watch)
+        mkdir -p "$XDG_CACHE_HOME"
+        trap 'rm -f -- "$XDG_CACHE_HOME/cliphist/db"' EXIT
+        wl-paste --type text --watch "$HOME/.config/deck/clipboard" store ;;
+    store)
+        [[ ${CLIPBOARD_STATE:-data} == data ]] || exit 0
+        exec cliphist -max-items 30 store ;;
+    pick)
+        [[ -s $XDG_CACHE_HOME/cliphist/db ]] || exit 0
+        selection=$(cliphist list | fuzzel --config="$HOME/.config/deck/fuzzel.ini" \
+            --dmenu --with-nth=2 --prompt='Clipboard  ') || exit 0
+        [[ $selection == *$'\t'* ]] || exit 0
+        printf '%s\n' "$selection" | cliphist decode | wl-copy ;;
+    clear)
+        cliphist wipe
+        notify-send 'Clipboard history cleared' ;;
+    *) exit 2 ;;
+esac

@@ -2,6 +2,7 @@
 # Run as the desktop user after setup. Isolate the compositor from the live seat.
 set -euo pipefail
 if [[ ${1:-} != --inside ]]; then
+    unset CAPTURE
     root=$(mktemp -d)
     trap 'rm -rf --one-file-system -- "$root"' EXIT
     mkdir -p "$root/.config" "$root/.local/share" "$root/runtime"
@@ -13,11 +14,11 @@ if [[ ${1:-} != --inside ]]; then
         CAPTURE=$(realpath -m "${2:?provide a PNG path}")
         cp "$(dirname "$0")/preview.py" "$root/.config/deck/"
         python3 "$root/.config/deck/preview.py" --prepare
-        sed -i 's|^exec ./home.py$|exec python3 ./preview.py|' "$root/.config/deck/start"
     fi
     unset SWAYSOCK WAYLAND_DISPLAY DISPLAY XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
     export HOME="$root" XDG_RUNTIME_DIR="$root/runtime" DECK_TEST=1
     export WLR_BACKENDS=headless WLR_RENDERER=pixman NO_AT_BRIDGE=1 GIO_USE_VFS=local LANG=C.UTF-8
+    export MESA_SHADER_CACHE_DISABLE=true
     # A private bus without service activation keeps the host's document
     # portal and its FUSE mount out of this disposable runtime directory.
     cat > "$root/bus.conf" <<'BUS'
@@ -53,7 +54,7 @@ export WAYLAND_DISPLAY
 WAYLAND_DISPLAY=$(basename "$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -print -quit)")
 [[ $WAYLAND_DISPLAY == wayland-* ]]
 python3 - <<'PY'
-import i3ipc, time
+import i3ipc, os, time
 ipc = i3ipc.Connection()
 def check(app, number):
     for _ in range(100):
@@ -65,12 +66,30 @@ def check(app, number):
     raise RuntimeError(f'{app} did not reach desktop {number}')
 check("deck-home", 1)
 time.sleep(1)
-if check("deck-home",1).rect.height != 674:
+home = check("deck-home", 1)
+if home.rect.height != 674:
     raise RuntimeError("Expected a 46-pixel Waybar above Home")
+if "CAPTURE" in os.environ and home.name != "Deck sample data":
+    raise RuntimeError("Refusing to capture Home without sample data")
 PY
 if [[ -n ${CAPTURE:-} ]]; then
     grim -o HEADLESS-1 "$CAPTURE"
     exit
+fi
+if [[ -x .config/deck/clipboard ]]; then
+    (
+        export XDG_CACHE_HOME="$XDG_RUNTIME_DIR/deck-clipboard-${SWAYSOCK##*/}"
+        printf 'Deck clipboard probe' | wl-copy --type text/plain
+        for _ in {1..40}; do
+            [[ -f $XDG_CACHE_HOME/cliphist/db ]] && break
+            sleep .1
+        done
+        [[ $(cliphist list | cliphist decode) == 'Deck clipboard probe' ]]
+        printf 'ignore me' | CLIPBOARD_STATE=sensitive .config/deck/clipboard store
+        [[ $(cliphist list | wc -l) == 1 ]]
+        cliphist wipe
+        [[ -z $(cliphist list) ]]
+    )
 fi
 swaymsg -q 'exec foot --app-id=deck-probe -e sleep 60'
 python3 - <<'PY'
@@ -89,6 +108,18 @@ assert where() == expected, where()
 ipc.command('[app_id="^deck-probe$"] floating enable, move container to workspace number 1')
 time.sleep(1)
 assert where() == expected, where()
+# Exercise the same focused-window criterion used by Alt+Shift+Q.
+close = '[con_id=__focused__ workspace="^(?!1$)"] kill'
+ipc.command("workspace number 1")
+assert ipc.get_tree().find_focused().app_id == 'deck-home'
+ipc.command(close)
+ipc.command('[app_id="^deck-probe$"] focus')
+assert ipc.get_tree().find_focused().app_id == 'deck-probe'
+ipc.command(close)
+for _ in range(50):
+    if where() == {'deck-home': 1}: break
+    time.sleep(.1)
+assert where() == {'deck-home': 1}, where()
 PY
 .config/deck/ctl home
 .config/deck/ctl monitor

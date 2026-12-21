@@ -18,8 +18,18 @@ Follow the [quick start](../README.md#quick-start) with internet access and a de
 | `--activate` | Select Deck for your existing LightDM autologin account at the next login. |
 | `--foot` | Use Foot and skip the community Ghostty package. Foot uses less CPU on the CM4. |
 | `--login-shell` | Set Zsh as your account’s login shell, including over SSH. Deck terminals already start Zsh. |
+| `--lock` | Lock the screen after ten minutes of inactivity. Requires a local password. |
+| `--clipboard` | Enable session-only text history with cliphist and Fuzzel. |
 
 For example, use `./setup.sh --activate --foot` to start Deck with Foot at the next automatic login. Setup never restarts LightDM or reboots the machine.
+
+### Optional lock and clipboard
+
+Use `./setup.sh --lock --clipboard` for both options. Repeat the desired flags on updates. Omitting either flag disables that feature at the next login.
+
+The display sleeps after five minutes. With `--lock`, Sway locks after ten minutes total. Unlock with the desktop account’s local password. An SSH key cannot unlock the screen. Automatic login still applies on reboot.
+
+**Copied secrets can enter history.** Deck keeps the last 30 text entries in the session’s runtime directory. It skips copies marked sensitive, but many applications omit that signal. Press **Alt+V**, pick an entry and paste normally. **Alt+Shift+V** clears history while leaving the current clipboard intact. The history database is removed when the watcher exits.
 
 ## What gets installed
 
@@ -65,9 +75,15 @@ sudo /usr/local/sbin/deck-session restore
 
 The helper edits only `autologin-session` under `[Seat:*]` in `/etc/lightdm/lightdm.conf`. It saves the previous line in a comment beside the new setting and restores it on request. It refuses to enable autologin, switch another user's session, or restore a value it didn't manage. It checks LightDM's effective configuration and rolls back if validation fails. If your installation uses a different seat or config layout, keep the default setup and select Deck in the greeter.
 
+### Upgrading an older Deck login
+
+Older versions of `deck-session` restarted LightDM immediately and used `pi` to switch back. If Deck already starts automatically and you have that version, run `./setup.sh` **without** `--activate` first. The new helper leaves the running session alone.
+
+If your previous desktop was Raspberry Pi Desktop (`rpd-labwc`), run `sudo /usr/local/sbin/deck-session adopt-pi` once. This records the return session beside the existing Deck setting. It refuses to overwrite a saved choice or change an account that isn't already using Deck. For a different previous desktop, keep your own LightDM configuration.
+
 ### If Deck fails to start
 
-Use a text console or an existing SSH connection. Check `~/.local/state/deck/session.log` in the desktop account. For Deck-managed autologin, run `sudo /usr/local/sbin/deck-session restore`, save any work and reboot. When connected as root, pass the desktop username as the last argument to `deck-session restore`.
+Use a text console or an existing SSH connection. Check `~/.local/state/deck/session.log` in the desktop account. The previous login's log is kept as `session.log.previous`. For Deck-managed autologin, run `sudo /usr/local/sbin/deck-session restore`, save any work and reboot. When connected as root, pass the desktop username as the last argument to `deck-session restore`.
 
 ## Updates and backups
 
@@ -77,13 +93,23 @@ The installer prints a private backup path in `~/.local/state/deck/backup-*`. Ex
 
 To revert the shell change, run `chsh -s /bin/bash` if Bash was your previous shell. Each install with `--login-shell` records the shell it found in `login-shell` in that backup. Desktop switching leaves installed packages in place.
 
+## Uninstall
+
+Run `./uninstall.sh --dry-run` from the checkout to review managed files. For Deck autologin, [restore the previous session](#switching-desktops) before logging out. Sign in to the previous desktop, then run `./uninstall.sh` as the same user. The script refuses to run while that user has a running Sway session.
+
+The uninstaller archives the Deck directory under `~/.local/state/deck/removed-*`, restores replaced files from the original backups and keeps modified shell files and launchers in place. It restores the recorded login shell if it is still Zsh. Packages and shared LightDM session files stay available to other users. Keep the backups and the `installed` record until removal is complete.
+
+Installations that predate the install record or were copied manually need the [desktop switch](#switching-desktops) and [manual backup recovery](#updates-and-backups) steps instead. An upgrade from such an installation can only restore files as they were before the first recorded install.
+
 ## Troubleshooting
 
+- **Check the installation.** Run `~/.config/deck/doctor` as the desktop user, or `./doctor.sh` from the checkout. It checks dependencies, configuration and available sensors without printing network details. Missing optional sensors produce warnings.
 - **Check the installed session.** From the checkout, run `./tests/smoke.sh` as your desktop user. It tests the installed files in a private headless Sway session, checks Home and Waybar, moves test windows and verifies that btop fits.
 - **Home opens on the wrong screen.** The default assumes the uConsole's portrait DSI panel mounted sideways. Adjust the two `output DSI-… transform 90` lines in [sway.conf](../deck/sway.conf) to match `swaymsg -t get_outputs`.
 - **No icons.** Run `fc-match 'Symbols Nerd Font'`, then `fc-cache -f` and sign in again.
 - **Monitor needs more rows.** Use Alt+M or the btop app entry to apply the dedicated profile. Running `btop` in an existing shell inherits that terminal's grid.
-- **No network or battery data.** Check `/proc/net/wireless` and `/sys/class/power_supply/`. Alternative Wi-Fi names and battery controllers need changes in [metrics.py](../deck/metrics.py), [home.py](../deck/home.py) and [backlight](../deck/backlight).
+- **No Wi-Fi reading.** Check `iw dev`. Waybar reads signal strength directly. If your interface name differs from `wlan0`, update [waybar.json](../deck/waybar.json), [metrics.py](../deck/metrics.py) and [home.py](../deck/home.py).
+- **No battery data.** Check `/sys/class/power_supply/`. Alternative battery controllers need changes in [metrics.py](../deck/metrics.py) and [backlight](../deck/backlight).
 - **Sharing screenshots.** Use `./tests/smoke.sh --screenshot /tmp/deck-home.png` to render sample data. Review the result before publishing. Screenshots from the physical desktop show real network details.
 
 ## License

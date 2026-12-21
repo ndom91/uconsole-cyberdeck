@@ -1,14 +1,14 @@
 {
   "layer":"top", "position":"top", "height":46, "reload_style_on_change":true,
   "modules-left":["custom/home","sway/workspaces","custom/apps","custom/keys"],
-  "modules-right":["temperature","custom/radio","pulseaudio","custom/power","clock"],
+  "modules-right":["temperature","network","pulseaudio","custom/power","clock"],
   "custom/home":{"format":"  DECK","on-click":"~/.config/deck/ctl home","tooltip-format":"Home  •  Alt+1"},
   "sway/workspaces":{"persistent-workspaces":{"1":[],"2":[],"3":[],"4":[],"5":[]},"format":"{name}","disable-scroll":true},
   "custom/apps":{"format":"Apps","on-click":"~/.config/deck/ctl apps","tooltip-format":"Search  •  Alt+Space"},
   "custom/keys":{"format":"Keys","on-click":"~/.config/deck/ctl keys","tooltip-format":"Shortcuts  •  Alt+/"},
   "temperature":{"thermal-zone":0,"interval":5,"critical-threshold":75,"format":" {temperatureC}°C","on-click":"~/.config/deck/ctl monitor"},
-  "custom/radio":{"exec":"~/.config/deck/metrics.py radio","return-type":"json","on-click":"~/.config/deck/ctl network"},
-  "pulseaudio":{"format":"  {volume}%","format-muted":"󰖁  Off","on-click":"pavucontrol","on-click-right":"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle","scroll-step":5},
-  "custom/power":{"exec":"~/.config/deck/metrics.py power","return-type":"json","on-click":"~/.config/deck/ctl power"},
+  "network":{"interface":"wlan0","interval":5,"format-wifi":"  {signaldBm} dBm","format-disconnected":"Wi-Fi off","format-linked":"No address","tooltip-format":"Network settings  •  Alt+N","on-click":"~/.config/deck/ctl network"},
+  "pulseaudio":{"format":"  {volume}%","format-muted":"󰖁  Off","on-click":"~/.config/deck/ctl audio","on-click-right":"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle","scroll-step":5},
+  "custom/power":{"exec":"~/.config/deck/metrics.py","return-type":"json","on-click":"~/.config/deck/ctl power"},
   "clock":{"format":"{:%H:%M}","tooltip-format":"{:%A, %d %B %Y}","on-click":"~/.config/deck/ctl power"}
 }

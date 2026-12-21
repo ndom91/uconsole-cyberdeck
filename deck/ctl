@@ -27,12 +27,6 @@ def walk(node):
 walk(json.load(sys.stdin))')
             kill -USR1 "$pid"
         fi ;;
-    close)
-        if swaymsg -r -t get_tree | python3 -c 'import json,sys
-def home(n):
-    return (n.get("focused") and n.get("app_id")=="deck-home") or any(home(c) for c in n["nodes"]+n["floating_nodes"])
-sys.exit(0 if home(json.load(sys.stdin)) else 1)'; then exit 0; fi
-        swaymsg -q kill ;;
     terminal|editor|web|files|network|monitor|audio)
         case "$1" in
             terminal|editor) target=2 ;;

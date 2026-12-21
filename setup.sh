@@ -6,11 +6,13 @@ cd "$(dirname "$(realpath "$0")")"
 
 usage() {
     cat <<'HELP'
-Usage: ./setup.sh [--activate] [--login-shell] [--foot] [--dry-run]
+Usage: ./setup.sh [--activate] [--login-shell] [--foot] [--lock] [--clipboard] [--dry-run]
 Install uConsole Deck for the current desktop user on 64-bit Trixie.
   --activate     Switch existing LightDM autologin to Deck on the next login
   --login-shell  Make Zsh this account's login shell (Deck already uses Zsh)
   --foot         Use Foot only and skip the third-party Ghostty package
+  --lock         Lock after 10 minutes idle (requires a working account password)
+  --clipboard    Keep the last 30 copied texts in memory for this Sway session
   --dry-run      Print the plan without installing or changing anything
 HELP
 }
@@ -19,12 +21,16 @@ fail() { echo "setup: $*" >&2; exit 1; }
 terminal=ghostty
 activate=no
 login_shell=no
+lock=no
+clipboard=no
 dry=no
 for arg in "$@"; do
     case "$arg" in
         --activate) activate=yes ;;
         --login-shell) login_shell=yes ;;
         --foot) terminal=foot ;;
+        --lock) lock=yes ;;
+        --clipboard) clipboard=yes ;;
         --dry-run) dry=yes ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
@@ -33,6 +39,7 @@ done
 
 printf 'Desktop files: %s/.config/deck\nTerminal: %s\nSwitch existing autologin: %s\nChange login shell: %s\n' \
     "$HOME" "$terminal" "$activate" "$login_shell"
+echo "Idle lock: $lock. Clipboard history: $clipboard."
 echo 'Install APT dependencies, Symbols Nerd Font and the LightDM session. No reboot.'
 if [[ $dry == yes ]]; then exit 0; fi
 (( EUID != 0 )) || fail "Run as your desktop user, without sudo."
@@ -47,6 +54,9 @@ user=$(id -un)
 command -v lightdm >/dev/null || [[ -x /usr/sbin/lightdm ]] ||
     fail "Start with the desktop edition using LightDM."
 command -v sudo >/dev/null || fail "The desktop account needs sudo."
+if [[ $lock == yes && $(passwd -S | awk '{print $2}') != P ]]; then
+    fail "Set a local account password before using --lock."
+fi
 
 sudo apt-get update
 if [[ $activate == yes ]]; then
@@ -64,6 +74,7 @@ packages=(
     gir1.2-gtk-3.0 librsvg2-common fonts-jetbrains-mono fontconfig
 )
 # Keep Raspberry Pi OS variants when they already provide the application.
+if [[ $clipboard == yes ]]; then packages+=(cliphist wl-clipboard); fi
 if ! command -v pcmanfm >/dev/null; then packages+=(pcmanfm); fi
 if ! command -v firefox >/dev/null && ! command -v firefox-esr >/dev/null; then
     packages+=(firefox-esr)
@@ -104,7 +115,14 @@ fi
 
 # Stage a complete session before replacing an older copy. Keep the accent.
 install -m 755 deck/{backlight,ctl,home.py,metrics.py,start,theme.py,workspaces.py} "$dest/"
+install -m 755 doctor.sh "$dest/doctor"
 install -m 644 deck/{bar.css.in,monitor.ghostty,silicon.svg,sway.conf,waybar.json} "$dest/"
+touch "$dest/optional.conf"
+if [[ $lock == yes ]]; then touch "$dest/auto-lock"; fi
+if [[ $clipboard == yes ]]; then
+    install -m 755 deck/clipboard "$dest/"
+    install -m 644 deck/clipboard.conf "$dest/optional.conf"
+fi
 if [[ -f $base/accent ]]; then cp "$base/accent" "$dest/"; fi
 printf '%s\n' "$terminal" > "$dest/terminal"
 if [[ $terminal == ghostty ]]; then
@@ -133,17 +151,26 @@ PY
 mkdir -p "$HOME/.local/state/deck"
 backup=$(mktemp -d "$HOME/.local/state/deck/backup-$(date +%Y%m%d-%H%M%S)-XXXX")
 echo "Backup: $backup"
+undo=$HOME/.local/state/deck/installed
+mkdir -p "$undo"
+chmod 700 "$undo"
 save_user_file() {
     local rel=$1
     if [[ -e $HOME/$rel || -L $HOME/$rel ]]; then
         mkdir -p "$backup/$(dirname "$rel")"
         cp -a -- "$HOME/$rel" "$backup/$rel"
     fi
+    # Keep the first pre-Deck copy across reinstalls, including a later terminal switch.
+    mkdir -p "$undo/managed/$(dirname "$rel")"
+    if [[ ! -f $undo/managed/$rel ]]; then
+        printf '%s\n' "${backup##*/}" > "$undo/managed/$rel"
+    fi
 }
 put_user_file() {
     local src=$1 rel=$2
     save_user_file "$rel"
     install -Dm644 "$src" "$HOME/$rel"
+    sha256sum "$HOME/$rel" > "$undo/managed/$rel.sha256"
 }
 put_system_file() {
     local src=$1 target=$2 mode=$3
@@ -162,6 +189,7 @@ if [[ $terminal == ghostty ]]; then
 elif grep -Fqx "Exec=$base/bin/ghostty" "$HOME/$ghost_entry" 2>/dev/null; then
     save_user_file "$ghost_entry"
     rm "$HOME/$ghost_entry"
+    rm -f "$undo/managed/$ghost_entry.sha256"
 fi
 # Respect an existing terminal preference. Update only a file installed by Deck.
 list=$HOME/.config/xdg-terminals.list
@@ -173,7 +201,7 @@ if [[ ! -e $list && ! -L $list ]] || grep -Fqx '# uConsole Deck' "$list" 2>/dev/
 fi
 for file in zshenv zshrc; do
     if [[ ! -e $HOME/.$file && ! -L $HOME/.$file ]]; then
-        install -m 644 "shell/$file" "$HOME/.$file"
+        put_user_file "shell/$file" ".$file"
     fi
 done
 put_system_file session/deck-start /usr/local/bin/deck-start 755
@@ -188,8 +216,10 @@ if ! mv "$dest" "$base"; then
     if [[ -e $backup/.config/deck ]]; then mv "$backup/.config/deck" "$base"; fi
     fail "Could not install Deck."
 fi
+if [[ ! -f $undo/first ]]; then printf '%s\n' "${backup##*/}" > "$undo/first"; fi
 if [[ $login_shell == yes ]]; then
     getent passwd "$user" | cut -d: -f7 > "$backup/login-shell"
+    if [[ ! -f $undo/login-shell ]]; then cp "$backup/login-shell" "$undo/"; fi
     sudo chsh -s /usr/bin/zsh "$user"
 fi
 if [[ $activate == yes ]]; then

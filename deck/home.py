@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+from threading import Thread
 
 import cairo
 import gi
@@ -17,7 +18,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
-from metrics import battery, read
+from metrics import battery, read, runtime, wifi_link
 from theme import BASE, PALETTE, TERMINAL, apply, current
 
 GLib.set_prgname("deck-home")
@@ -122,7 +123,8 @@ class Home(Gtk.Window):
         self.selected = 0
         self.guide = "keys" in sys.argv
         self.bounds = []
-        self.ssid = "Wi-Fi"
+        self.ssid, self.band, self.ip = "Wi-Fi", "", "No address"
+        self.next_link = 0
         self.sample = 0
         self.paused = False
         self.add_events(
@@ -155,16 +157,27 @@ class Home(Gtk.Window):
                 math.ceil(h * self.scale) + 1,
             )
 
+    def read_link(self):
+        # iw can take up to a second. Only touch GTK on the main thread.
+        GLib.idle_add(self.update_link, *wifi_link())
+
+    def update_link(self, ssid, band):
+        if (ssid, band) != (self.ssid, self.band):
+            self.ssid, self.band = ssid, band
+            self.damage(454, 518, 800, 65)
+        return GLib.SOURCE_REMOVE
+
     def tick(self, *_):
         if self.guide and self.sample:
             self.paused = True
             return GLib.SOURCE_REMOVE
-        last_net = (self.ssid, getattr(self, "ip", None), getattr(self, "band", None))
+        last_ip = self.ip
         uptime = int(float(read("/proc/uptime", "0").split()[0]) // 60)
         if uptime != getattr(self, "uptime", None):
             self.uptime = uptime
             self.damage(476, 173, 300, 38)
         self.bat = battery()
+        self.estimate = runtime() if self.bat and self.bat.watts < 0 else ""
         self.cpu = psutil.cpu_percent()
         self.mem = psutil.virtual_memory()
         self.disk = psutil.disk_usage("/")
@@ -176,23 +189,12 @@ class Home(Gtk.Window):
             ),
             "No address",
         )
-        if time.monotonic() >= getattr(self, "next_link", 0) or self.ip != last_net[1]:
-            self.next_link = time.monotonic() + 12
-            try:
-                link = subprocess.check_output(
-                    ["/usr/sbin/iw", "dev", "wlan0", "link"], text=True, timeout=1, errors="replace"
-                )
-                info = dict(
-                    l.strip().split(": ", 1) for l in link.splitlines() if ": " in l.strip()
-                )
-                self.ssid = info.get("SSID", "Offline")
-                freq = float(info.get("freq", "0").split()[0])
-                self.band = "5 GHz" if freq > 4900 else "2.4 GHz" if freq else ""
-            except (OSError, ValueError, subprocess.SubprocessError):
-                self.ssid, self.band = "Wi-Fi", ""
-        self.sample += 1
-        if last_net != (self.ssid, self.ip, self.band):
+        if self.ip != last_ip:
             self.damage(454, 518, 800, 65)
+        if time.monotonic() >= self.next_link or self.ip != last_ip:
+            self.next_link = time.monotonic() + 12
+            Thread(target=self.read_link, daemon=True).start()
+        self.sample += 1
         self.damage(452, 246, 804, 247)
         GLib.timeout_add_seconds(3, self.request_sample)
         return GLib.SOURCE_REMOVE
@@ -282,25 +284,34 @@ class Home(Gtk.Window):
         self.bounds = []
         name, accent = PALETTE[self.index]
         if self.guide:
-            txt(c, 47, 65, "Keyboard shortcuts", 36, FG, True, SANS)
-            txt(c, 1234, 61, "Esc   Close  ×", 22, accent, True, align="right")
-            self.bounds.append((1020, 10, 250, 70, "keys"))
-            for col, group in enumerate(KEYS):
-                x = 48 + col * 608
-                for i, (key, what) in enumerate(group):
-                    y = 126 + i * 53
-                    rect(c, x, y - 34, 568, 1, EDGE)
-                    txt(c, x, y, key, 21, accent, True)
-                    txt(c, x + 233, y, what, 22, FG, False, SANS)
-            txt(
-                c,
-                48,
-                635,
-                "Home    ↑ ↓  Navigate     Enter  Open     C  Change accent     ?  Keys",
-                21,
-                DIM,
-            )
-            return True
+            self.draw_guide(c, accent)
+        else:
+            self.draw_launcher(c, accent)
+            self.draw_dashboard(c, accent)
+            self.draw_footer(c, name, accent)
+        return True
+
+    def draw_guide(self, c, accent):
+        txt(c, 47, 65, "Keyboard shortcuts", 36, FG, True, SANS)
+        txt(c, 1234, 61, "Esc   Close  ×", 22, accent, True, align="right")
+        self.bounds.append((1020, 10, 250, 70, "keys"))
+        for col, group in enumerate(KEYS):
+            x = 48 + col * 608
+            for i, (key, what) in enumerate(group):
+                y = 126 + i * 53
+                rect(c, x, y - 34, 568, 1, EDGE)
+                txt(c, x, y, key, 21, accent, True)
+                txt(c, x + 233, y, what, 22, FG, False, SANS)
+        txt(
+            c,
+            48,
+            635,
+            "Home    ↑ ↓  Navigate     Enter  Open     C  Change accent     ?  Keys",
+            21,
+            DIM,
+        )
+
+    def draw_launcher(self, c, accent):
         txt(c, 36, 55, "Launch", 30, FG, True, SANS)
         txt(c, 394, 53, f"{self.selected + 1:02} / {len(ACTIONS):02}", 18, DIM, align="right")
         for i, (icon, label, key, action) in enumerate(ACTIONS):
@@ -314,6 +325,8 @@ class Home(Gtk.Window):
             txt(c, 369, y + 34, key, 21, color if active else DIM, True, align="center")
             self.bounds.append((26, y, 380, 56, i))
         rect(c, 430, 23, 1, 554, EDGE)
+
+    def draw_dashboard(self, c, accent):
         c.set_source_surface(self.banner, 454, 24)
         c.paint()
         txt(c, 482, 73, "CLOCKWORKPI   /   CM4", 20, accent, True)
@@ -323,9 +336,11 @@ class Home(Gtk.Window):
         # Keep the same columns across power, resources and network.
         txt(c, 460, 280, "BATTERY", 19, DIM, True)
         if self.bat:
-            pct, v, a, watts, status = self.bat
+            pct, v, a, watts, status, _ = self.bat
             txt(c, 458, 338, f"{pct}%", 42, FG, True)
             txt(c, 605, 332, status, 22, MINT if a > 0 else FG, True, SANS)
+            if self.estimate:
+                txt(c, 810, 332, self.estimate, 20, DIM)
             txt(c, 1246, 279, f"{v:.2f} V     {a:+.2f} A", 21, DIM, align="right")
             txt(c, 1246, 336, f"{watts:+.1f} W", 33, FG, True, align="right")
             for i in range(49):
@@ -358,6 +373,8 @@ class Home(Gtk.Window):
         txt(c, 1246, 560, "   ".join(filter(None, [self.band, self.ip])), 22, DIM, align="right")
         self.bounds.append((454, 517, 794, 66, "network"))
         self.bounds.append((452, 390, 800, 108, "monitor"))
+
+    def draw_footer(self, c, name, accent):
         rect(c, 28, 596, 1224, 1, EDGE)
         for x, key, label in [
             (36, "↑↓", "Select"),
@@ -377,7 +394,6 @@ class Home(Gtk.Window):
             if self.index == i:
                 rect(c, x - 3, 620, 26, 26, FG, 6)
             rect(c, x, 623, 20, 20, color, 4)
-        return True
 
 
 if __name__ == "__main__":

@@ -13,5 +13,8 @@ export XCURSOR_SIZE=32
 if [ -d /usr/share/icons/PiXtrix ]; then export XCURSOR_THEME=PiXtrix; fi
 export GTK_THEME=Adwaita:dark MOZ_ENABLE_WAYLAND=1
 export PATH="$base/bin:/usr/local/bin:$PATH"
-mkdir -p "$HOME/.local/state/deck"
-exec sway -c "$HOME/.config/deck/sway.conf" >>"$HOME/.local/state/deck/session.log" 2>&1
+state="$HOME/.local/state/deck"
+mkdir -p "$state"
+log="$state/session.log"
+if [ -f "$log" ]; then mv -f "$log" "$log.previous"; fi
+exec sway -c "$base/sway.conf" >>"$log" 2>&1

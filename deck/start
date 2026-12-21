@@ -5,10 +5,13 @@ if [ -z "$DECK_TEST" ]; then
     /usr/libexec/polkit-mate-authentication-agent-1 &
     systemd-inhibit --what=handle-power-key --who=Deck --why="Show the power menu" swaymsg -m -t subscribe '["shutdown"]' >/dev/null &
     ./backlight restore
-    swayidle -w timeout 90 "$PWD/backlight dim" resume "$PWD/backlight restore" \
-        timeout 300 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' &
+    set -- timeout 90 "$PWD/backlight dim" resume "$PWD/backlight restore" \
+        timeout 300 'swaymsg "output * power off"' resume 'swaymsg "output * power on"'
+    if [ -f auto-lock ]; then set -- "$@" timeout 600 'swaylock -f -c 090c10'; fi
+    swayidle -w "$@" &
     mako --config "$PWD/mako.conf" &
 fi
+if [ -x ./clipboard ]; then ./clipboard watch & fi
 swaymsg -q 'workspace number 1'
 ./workspaces.py &
 waybar -c "$PWD/waybar.json" -s "$PWD/waybar.css" &
